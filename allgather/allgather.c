@@ -95,6 +95,9 @@ static int held(int r, int s, int p, int *out)
 
 int allgather_swing(const void *send, void *recv, size_t bytes, MPI_Comm comm)
 {
+    static char  *sbuf, *rbuf;   /* staging buffers, kept across calls so timed runs don't re-allocate */
+    static size_t cap;
+
     int p, r, rc = 0;
     MPI_Comm_size(comm, &p);
     MPI_Comm_rank(comm, &r);
@@ -102,20 +105,24 @@ int allgather_swing(const void *send, void *recv, size_t bytes, MPI_Comm comm)
     char *out = recv;
     memcpy(out + r * bytes, send, bytes);
 
-    // unlike recursive doubling, our blocks aren't contiguous
-    int  *mine = malloc(p * sizeof(int)), *theirs = malloc(p * sizeof(int));
-    char *sbuf = malloc((size_t)(p / 2 + 1) * bytes), *rbuf = malloc((size_t)(p / 2 + 1) * bytes);
-    if (!mine || !theirs || !sbuf || !rbuf) rc = 1;
+    /* Held blocks are non-contiguous, so pack them into staging buffers (at most p/2 blocks). */
+    size_t need = (size_t)(p / 2 + 1) * bytes;
+    if (need > cap) {
+        free(sbuf); free(rbuf);
+        sbuf = malloc(need);
+        rbuf = malloc(need);
+        cap  = (sbuf && rbuf) ? need : 0;
+    }
+    int *mine = malloc(p * sizeof(int)), *theirs = malloc(p * sizeof(int));
+    if (!cap || !mine || !theirs) rc = 1;
 
     for (int s = 0; !rc && (1 << s) < p; s++) {
         int peer = swing_peer(r, s, p);
-        int nm = held(r, s, p, mine), nt = held(peer, s, p, theirs); /* both 2^s */
-
+        int nm = held(r, s, p, mine), nt = held(peer, s, p, theirs);   /* both == 2^s */
         for (int i = 0; i < nm; i++) memcpy(sbuf + i * bytes, out + mine[i] * bytes, bytes);
         rc = xchg(comm, peer, sbuf, peer, rbuf, (size_t)nm * bytes);
         for (int i = 0; !rc && i < nt; i++) memcpy(out + theirs[i] * bytes, rbuf + i * bytes, bytes);
     }
-
-    free(mine); free(theirs); free(sbuf); free(rbuf);
+    free(mine); free(theirs);
     return rc;
 }

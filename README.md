@@ -12,6 +12,7 @@ Not done, stubbed
 `mpirun --oversubscribe -np 4 build/bench allgather ring 1024` validates if the c programs run
 `python3 runner.py --bin build/bench` starts running the whole thing
 `python3 runner.py --mem-cap-gb 4` prevents a wsl memory issue
+`python3 runner.py --bin build/bench -c allgather --max-exp 24 --mem-cap-gb 4`
 
 ## Windows Notes
 
