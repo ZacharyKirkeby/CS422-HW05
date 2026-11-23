@@ -1,9 +1,11 @@
 /*
  * bench <allgather|broadcast> <algo> <bytes> [iters=20] [warmup=3]
  *
- * allgather: <bytes> is the per-rank contribution. broadcast: total message size.
- * Verifies the result once, then times `iters` runs (per-run time = max over ranks)
- * and prints one CSV line on rank 0:  collective,algo,ranks,bytes,median_s,min_s
+ * allgather: bytes per rank, total received = p * bytes
+ * broadcast: total message size, root is always rank 0
+ *
+ * Check correctness first, then benchmark using the slowest rank per run.
+ * Output CSV: collective,algo,ranks,bytes,median_s,min_s
  */
 #include <mpi.h>
 #include <stdio.h>
@@ -21,6 +23,7 @@ static const struct { const char *name; ag_fn fn; } AG[] = {
 static const struct { const char *name; bc_fn fn; } BC[] = {
     {"binary_tree", bcast_binary_tree}, {"binomial_tree", bcast_binomial_tree}};
 
+/* each rank gets distinct data so we can verify who sent what */
 static unsigned char pat(int owner, size_t i) { return (unsigned char)(owner * 31 + i * 7 + 1); }
 
 static int cmp(const void *a, const void *b)
@@ -46,11 +49,16 @@ int main(int argc, char **argv)
     int iters  = argc > 4 ? atoi(argv[4]) : 20;
     int warmup = argc > 5 ? atoi(argv[5]) : 3;
 
+    // look up the algorithm instead of having a massive switch statement
     int is_ag = !strcmp(coll, "allgather");
     ag_fn ag = NULL;
     bc_fn bc = NULL;
-    for (size_t i = 0; is_ag && i < sizeof AG / sizeof *AG; i++) if (!strcmp(algo, AG[i].name)) ag = AG[i].fn;
-    for (size_t i = 0; !is_ag && i < sizeof BC / sizeof *BC; i++) if (!strcmp(algo, BC[i].name)) bc = BC[i].fn;
+    for (size_t i = 0; is_ag && i < sizeof AG / sizeof *AG; i++) 
+        if (!strcmp(algo, AG[i].name)) 
+            ag = AG[i].fn;
+    for (size_t i = 0; !is_ag && i < sizeof BC / sizeof *BC; i++) 
+        if (!strcmp(algo, BC[i].name)) 
+            bc = BC[i].fn;
     if ((is_ag && !ag) || (!is_ag && (strcmp(coll, "broadcast") || !bc))) {
         if (!r) fprintf(stderr, "unknown collective/algo: %s %s\n", coll, algo);
         MPI_Finalize();
@@ -61,11 +69,15 @@ int main(int argc, char **argv)
     unsigned char *send = malloc(bytes), *recv = calloc(rlen, 1);
     if (!send || !recv) { fprintf(stderr, "rank %d: out of memory\n", r); MPI_Abort(MPI_COMM_WORLD, 1); }
     for (size_t i = 0; i < bytes; i++) send[i] = pat(r, i);
-    if (!is_ag && r == 0) memcpy(recv, send, bytes);          /* broadcast root (rank 0) */
+    if (!is_ag && r == 0) memcpy(recv, send, bytes);
 
 #define RUN() (is_ag ? ag(send, recv, bytes, MPI_COMM_WORLD) : bc(recv, bytes, 0, MPI_COMM_WORLD))
 
-    /* Correctness check (first run). */
+    /*
+     * Verify before timing. For allgather, block k should contain rank k's
+     * pattern. For broadcast, everything should match rank 0.
+     * Allreduce propagates failures so every rank exits together.
+     */
     rc = RUN();
     for (size_t i = 0; !rc && i < rlen; i++) {
         size_t blk = is_ag ? i / bytes : 0, off = is_ag ? i % bytes : i;
@@ -79,6 +91,13 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    /*
+     * T_run = max(T_0, T_1, ..., T_{p-1})
+     *
+     * A collective only finishes when the slowest rank finishes, so using
+     * average rank time would make the algorithm look faster than it is.
+     * Barrier before each run, and discard warmups to avoid startup noise.
+     */
     double *ts = malloc(iters * sizeof *ts);
     for (int i = 0; i < warmup + iters; i++) {
         MPI_Barrier(MPI_COMM_WORLD);
@@ -89,6 +108,8 @@ int main(int argc, char **argv)
         MPI_Reduce(&t, &tmax, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
         if (i >= warmup && !r) ts[i - warmup] = tmax;
     }
+
+    // median is less sensitive to outliers, min shows the best observed run
     if (!r) {
         qsort(ts, iters, sizeof *ts, cmp);
         printf("%s,%s,%d,%zu,%.9f,%.9f\n", coll, algo, p, bytes, ts[iters / 2], ts[0]);
