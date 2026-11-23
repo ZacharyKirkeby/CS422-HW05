@@ -51,9 +51,14 @@ def plan(args, mode):
     return [(r, args.size_fixed) for r in args.ranks]
 
 
-def too_big(args, coll, ranks, nbytes):
-    """Allgather needs ranks * ranks * bytes of RAM in total (every rank holds the full result)."""
-    return coll == "allgather" and ranks * ranks * nbytes > args.mem_cap_gb * 2**30
+def too_big(args, coll, algo, ranks, nbytes):
+    """Estimated total RAM across ranks (all ranks run on this machine)."""
+    if coll != "allgather":
+        return False
+    per_rank = (ranks + 1) * nbytes             # send block + full result
+    if algo == "swing":
+        per_rank += (ranks + 2) * nbytes        # two staging buffers
+    return ranks * per_rank > args.mem_cap_gb * 2**30
 
 
 def sweep(args, coll, mode):
@@ -66,7 +71,7 @@ def sweep(args, coll, mode):
             for ranks, nbytes in plan(args, mode):
                 if needs_pow2 and not is_pow2(ranks):
                     continue
-                if too_big(args, coll, ranks, nbytes):
+                if too_big(args, coll, algo, ranks, nbytes):
                     print(f"skip {coll}/{algo} np={ranks} bytes={nbytes}: over memory cap")
                     continue
                 try:
