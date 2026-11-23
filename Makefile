@@ -1,10 +1,11 @@
 CC     = mpicc
-CFLAGS = -O2 -Wall -Wextra -std=c11
+CFLAGS = -O2 -Wall -Wextra -std=c11 -Iallgather -Ibroadcast
 SRC    = bench.c allgather/allgather.c broadcast/broadcast.c
+HDR    = allgather/allgather.h broadcast/broadcast.h
 
-all: bench
+all: build/bench
 
-bench: $(SRC) allgather/allgather.h broadcast/broadcast.h
+build/bench: $(SRC) $(HDR)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ $(SRC)
 
