@@ -9,6 +9,9 @@ idk
 Not done, stubbed
 ## Test harness
 
+`mpirun --oversubscribe -np 4 build/bench allgather ring 1024` validates if the c programs run
+`python3 runner.py --bin build/bench` starts running the whole thing
+
 ## Windows Notes
 
 So since I hate myself sometimes I write C programs on windows. 
