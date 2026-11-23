@@ -8,3 +8,16 @@ idk
 ## Broadcast
 Not done, stubbed
 ## Test harness
+
+## Windows Notes
+
+So since I hate myself sometimes I write C programs on windows. 
+
+
+Install Microsoft MPI from https://www.microsoft.com/en-us/download/details.aspx?id=105289
+
+```winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"```
+
+Then `./build.bat` will work to build on windows
+
+
