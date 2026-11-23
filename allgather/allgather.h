@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 /*
- * AllGather: every rank contributes `bytes` bytes in `send`; on return,
+ * AllGather: every rank contributes `bytes` bytes in `send`, on return,
  * `recv` (size * bytes) holds rank r's contribution at offset r * bytes.
  * All functions return 0 on success, non-zero on error.
  */

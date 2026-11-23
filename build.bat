@@ -1,4 +1,3 @@
-$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && set" | ForEach-Object { if ($_ -match '^(.+?)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] } }
-cl
-.\build.bat
+@echo off
+if not exist build mkdir build
+cl /nologo /O2 /W3 /std:c11 /I"%MSMPI_INC%\." bench.c allgather\allgather.c broadcast\broadcast.c /Fo:build\ /Fe:build\bench.exe /link "%MSMPI_LIB64%\msmpi.lib"
