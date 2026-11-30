@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Benchmark harness: runs build/bench under mpirun and records completion times.
+"""Benchmark runner: runs build/bench under mpirun and records completion times.
 
-  python bench/harness.py                      # all collectives, both sweeps
-  python bench/harness.py -c allgather -m sizes --ranks-fixed 8
-  python bench/harness.py -m ranks --size-fixed 1048576 --mpi-flags "--oversubscribe --allow-run-as-root"
+  python3 runner.py                                # all collectives, both sweeps
+  python3 runner.py -c broadcast -m sizes --ranks-fixed 8
+  python3 runner.py -m ranks --size-fixed 1048576 --mpi-flags "--oversubscribe --allow-run-as-root"
 
 Message size: per-rank contribution for allgather, total message for broadcast.
 Results go to results/<collective>_<mode>.csv (median/min over iterations, max across ranks).
@@ -33,7 +33,7 @@ def is_pow2(n):
 
 def run_one(args, coll, algo, ranks, nbytes):
     """Run one configuration; return a result dict. Raises RuntimeError on failure."""
-    iters, warmup = (20, 3) if nbytes <= 1 << 20 else (5, 1)
+    iters, warmup = (args.iters, 3) if nbytes <= 1 << 20 else (max(args.iters // 4, 3), 1)
     cmd = [args.mpirun, "-np", str(ranks), *shlex.split(args.mpi_flags),
            str(args.bin), coll, algo, str(nbytes), str(iters), str(warmup)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=args.timeout)
@@ -53,11 +53,12 @@ def plan(args, mode):
 
 def too_big(args, coll, algo, ranks, nbytes):
     """Estimated total RAM across ranks (all ranks run on this machine)."""
-    if coll != "allgather":
-        return False
-    per_rank = (ranks + 1) * nbytes             # send block + full result
-    if algo == "swing":
-        per_rank += (ranks + 2) * nbytes        # two staging buffers
+    if coll == "broadcast":
+        per_rank = nbytes                       # one in/out buffer
+    else:
+        per_rank = (ranks + 1) * nbytes         # send block + full result
+        if algo == "swing":
+            per_rank += (ranks + 2) * nbytes    # two staging buffers
     return ranks * per_rank > args.mem_cap_gb * 2**30
 
 
@@ -97,7 +98,8 @@ def main():
     ap.add_argument("--ranks-fixed", type=int, default=8, help="rank count for the size sweep")
     ap.add_argument("--ranks", type=int, nargs="+", default=list(range(2, 9)), help="rank counts for the rank sweep")
     ap.add_argument("--size-fixed", type=int, default=1 << 20, help="bytes for the rank sweep")
-    ap.add_argument("--mem-cap-gb", type=float, default=4.0, help="skip allgather runs needing more RAM than this")
+    ap.add_argument("--iters", type=int, default=20, help="timed iterations (a quarter of this above 1 MB)")
+    ap.add_argument("--mem-cap-gb", type=float, default=4.0, help="skip runs needing more total RAM than this")
     ap.add_argument("--timeout", type=int, default=300, help="seconds per run")
     args = ap.parse_args()
 
