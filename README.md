@@ -6,7 +6,7 @@ Note: makefiles are finicky on windows so like... yeah
 ## AllGather
 idk 
 ## Broadcast
-Not done, stubbed
+Binary tree (pipelined in 64 KB segments) and binomial tree, in `broadcast/broadcast.c`. Both work for any rank count and any root.
 ## Test harness
 
 `mpirun --oversubscribe -np 4 build/bench allgather ring 1024` validates if the c programs run
