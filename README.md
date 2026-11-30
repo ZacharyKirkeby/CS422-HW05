@@ -2,6 +2,9 @@
 
 shoutout to the shittiest class ever
 
+Main run command is `python3 runner.py --bin build/bench --max-exp 24 --mem-cap-gb 4`
+plot generation based on the generated data is 'python3 plot.py'
+
 Note: makefiles are finicky on windows so like... yeah
 ## AllGather
 idk 
